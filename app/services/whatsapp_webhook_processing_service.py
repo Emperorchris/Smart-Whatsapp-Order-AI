@@ -265,7 +265,7 @@ async def get_or_create_customer(db: AsyncSession, payload: IncomingWhatsAppPayl
             db, payload.sender_number
         )
     except exceptions.NotFoundException:
-        name = payload.profile_name
+        name = payload.profile_name or payload.sender_number
         display_name = payload.profile_name or name
 
         return await customer_service.create_customer(
