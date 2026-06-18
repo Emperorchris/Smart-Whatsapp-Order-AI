@@ -17,6 +17,9 @@ from ...services import (
 # from the same customer (avoids response mixing/race conditions)
 _conversation_locks: dict[str, asyncio.Lock] = {}
 
+# Tracks phone numbers we've asked for a name — next message from them is their name
+_pending_name: set[str] = {}
+
 whatsapp_webhook_router = APIRouter(
     prefix="/webhooks/whatsapp", tags=["WhatsApp Webhook"]
 )
@@ -60,10 +63,37 @@ async def whatsapp_webhook(request: Request, db: DBSession):
         )
         return Response(content="OK", status_code=200)
 
-    # 4. Get or create customer
+    # 4. Handle pending name collection — if we previously asked for their name,
+    #    use this message as their name and create the customer
+    phone = payload.sender_number
+    if phone in _pending_name:
+        name = (payload.body or "").strip()
+        if name and len(name) <= 100:
+            _pending_name.discard(phone)
+            payload.profile_name = name
+            logger.info("webhook: collected name '{}' for {}", name, phone)
+        else:
+            # They sent something weird — ask again
+            asyncio.create_task(
+                whatsapp_service.send_message(to=phone, body="Please type your name so I can assist you better.")
+            )
+            return Response(content="OK", status_code=200)
+
+    # 5. Get or create customer — if new and no profile name, ask for it first
     customer = await whatsapp_webhook_processing_service.get_or_create_customer(db, payload)
     if customer is None:
         logger.info("webhook: sender {} is a staff member, skipping customer creation", payload.sender_number)
+        return Response(content="OK", status_code=200)
+
+    if customer == "ASK_NAME":
+        _pending_name.add(phone)
+        asyncio.create_task(
+            whatsapp_service.send_message(
+                to=phone,
+                body="Welcome to YapShop! 🛍️\n\nWhat's your name? I'd love to assist you personally."
+            )
+        )
+        logger.info("webhook: asked {} for their name", phone)
         return Response(content="OK", status_code=200)
 
     # 5. Get or create active conversation
