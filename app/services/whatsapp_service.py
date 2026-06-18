@@ -10,33 +10,37 @@ from ..core.config import Config
 from ..core import utils
 from ..db.model import customer_model, staff_model
 
-# ──────────────────────────────────────────────────────────────
-# Meta WhatsApp Cloud API implementation
-# ──────────────────────────────────────────────────────────────
-
-META_API_BASE = (
-    f"https://graph.facebook.com/{Config.META_WHATSAPP_API_VERSION}"
-    f"/{Config.META_WHATSAPP_PHONE_NUMBER_ID}/messages"
-)
-
 # Shared HTTP client — reuses TCP connections instead of opening a new one per request
 _http_client = httpx.AsyncClient(timeout=30)
 
 
-def _meta_headers() -> dict[str, str]:
-    token = Config.META_WHATSAPP_ACCESS_TOKEN
-    if not token:
+# ──────────────────────────────────────────────────────────────
+# Infobip WhatsApp API implementation
+# ──────────────────────────────────────────────────────────────
+
+INFOBIP_BASE = f"{Config.INFOBIP_BASE_URL}/whatsapp/1/message"
+INFOBIP_SENDER = Config.INFOBIP_SENDER_NUMBER
+
+
+def _infobip_headers() -> dict[str, str]:
+    key = Config.INFOBIP_API_KEY
+    if not key:
         raise exceptions.InternalServerException(
-            "Meta WhatsApp access token is not configured. Set META_WHATSAPP_ACCESS_TOKEN."
+            "Infobip API key is not configured. Set INFOBIP_API_KEY."
         )
     return {
-        "Authorization": f"Bearer {token}",
+        "Authorization": f"App {key}",
         "Content-Type": "application/json",
     }
 
 
+def _infobip_msg_id(data: dict) -> str | None:
+    """Extract message ID from Infobip response."""
+    return data.get("messageId")
+
+
 def normalize_phone(number: str) -> str:
-    """Normalize a phone number to E.164 digits for the Meta API.
+    """Normalize a phone number to E.164 digits.
     Handles: +234..., 234..., 0803..., 803..., whatsapp:+234..."""
     value = number.strip()
     if value.lower().startswith("whatsapp:"):
@@ -55,43 +59,27 @@ _normalize_phone = normalize_phone
 
 
 async def download_media(media_id: str) -> bytes:
-    """Download media (voice note, image, etc.) from WhatsApp by media ID.
+    """Download media from WhatsApp via Infobip.
 
-    WhatsApp media download is a 2-step process:
-      1. GET /media_id → returns a JSON with the download URL
-      2. GET download_url → returns the actual file bytes
-
-    Both calls need the Meta access token for authentication.
+    Infobip stores inbound media for 7 days, accessible via:
+      GET /whatsapp/1/senders/{sender}/media/{mediaId}
     """
-    headers = _meta_headers()
-    api_base = f"https://graph.facebook.com/{Config.META_WHATSAPP_API_VERSION}"
+    headers = _infobip_headers()
+    url = f"{Config.INFOBIP_BASE_URL}/whatsapp/1/senders/{INFOBIP_SENDER}/media/{media_id}"
 
-    # Step 1: Get the download URL from WhatsApp
-    url_resp = await _http_client.get(f"{api_base}/{media_id}", headers=headers)
-    if url_resp.status_code != 200:
-        logger.error("download_media: failed to get URL for media_id={} — {}", media_id, url_resp.text)
-        raise exceptions.InternalServerException("Failed to retrieve media URL from WhatsApp.")
+    resp = await _http_client.get(url, headers=headers)
+    if resp.status_code != 200:
+        logger.error("download_media: failed for media_id={} — {}", media_id, resp.text)
+        raise exceptions.InternalServerException("Failed to download media from Infobip.")
 
-    download_url = url_resp.json().get("url")
-    if not download_url:
-        raise exceptions.InternalServerException("WhatsApp returned no download URL for media.")
-
-    # Step 2: Download the actual file bytes
-    # Note: Content-Type header must NOT be application/json for binary download
-    download_headers = {"Authorization": headers["Authorization"]}
-    file_resp = await _http_client.get(download_url, headers=download_headers)
-    if file_resp.status_code != 200:
-        logger.error("download_media: failed to download file — {}", file_resp.status_code)
-        raise exceptions.InternalServerException("Failed to download media file from WhatsApp.")
-
-    logger.info("download_media: downloaded {} bytes for media_id={}", len(file_resp.content), media_id)
-    return file_resp.content
+    logger.info("download_media: downloaded {} bytes for media_id={}", len(resp.content), media_id)
+    return resp.content
 
 
 async def send_message(
     to: str, body: str, media_urls: list[str] | None = None
 ) -> dict[str, Any]:
-    """Send a text message (and optional media) to a WhatsApp number via the Meta Cloud API."""
+    """Send a text message (and optional media) to a WhatsApp number via Infobip."""
     if not body or not body.strip():
         raise exceptions.BadRequestException("Message body cannot be empty.")
 
@@ -100,29 +88,25 @@ async def send_message(
         body = body[:4093] + "..."
 
     phone = _normalize_phone(to)
-    headers = _meta_headers()
+    headers = _infobip_headers()
 
     sent_media_ids: list[str] = []
 
-    # Send media first (each as a separate message — Meta supports 1 media per message)
+    # Send media first (each as a separate message)
     if media_urls:
         for url in media_urls:
             media_type = _detect_media_type(url)
-            media_payload = {
-                "messaging_product": "whatsapp",
+            endpoint = f"{INFOBIP_BASE}/{media_type}"
+            payload = {
+                "from": INFOBIP_SENDER,
                 "to": phone,
-                "type": media_type,
-                media_type: {
-                    "link": url,
-                },
+                "content": {"mediaUrl": url},
             }
             try:
-                resp = await _http_client.post(
-                    META_API_BASE, headers=headers, json=media_payload
-                )
+                resp = await _http_client.post(endpoint, headers=headers, json=payload)
                 resp.raise_for_status()
                 data = resp.json()
-                msg_id = data.get("messages", [{}])[0].get("id")
+                msg_id = _infobip_msg_id(data)
                 if msg_id:
                     sent_media_ids.append(msg_id)
             except httpx.HTTPError as exc:
@@ -130,15 +114,14 @@ async def send_message(
 
     # Send the text message
     text_payload = {
-        "messaging_product": "whatsapp",
+        "from": INFOBIP_SENDER,
         "to": phone,
-        "type": "text",
-        "text": {"body": body.strip()},
+        "content": {"text": body.strip()},
     }
 
     try:
         resp = await _http_client.post(
-            META_API_BASE, headers=headers, json=text_payload
+            f"{INFOBIP_BASE}/text", headers=headers, json=text_payload
         )
         resp.raise_for_status()
         data = resp.json()
@@ -148,7 +131,7 @@ async def send_message(
             "Failed to send WhatsApp message.", error_detail=str(exc)
         )
 
-    message_id = data.get("messages", [{}])[0].get("id")
+    message_id = _infobip_msg_id(data)
 
     return {
         "message_id": message_id,
@@ -159,33 +142,27 @@ async def send_message(
 
 
 async def send_audio(to: str, audio_url: str, caption: str | None = None) -> dict[str, Any]:
-    """Send an audio file to a WhatsApp number.
-
-    Args:
-        to: Recipient phone number.
-        audio_url: Public URL of the audio file (e.g. Cloudinary URL).
-        caption: Optional text caption (not supported by WhatsApp audio — ignored by API,
-                 but we send as a follow-up text if provided).
-    """
+    """Send an audio file to a WhatsApp number via Infobip."""
     phone = _normalize_phone(to)
-    headers = _meta_headers()
+    headers = _infobip_headers()
 
     payload = {
-        "messaging_product": "whatsapp",
+        "from": INFOBIP_SENDER,
         "to": phone,
-        "type": "audio",
-        "audio": {"link": audio_url},
+        "content": {"mediaUrl": audio_url},
     }
 
     try:
-        resp = await _http_client.post(META_API_BASE, headers=headers, json=payload)
+        resp = await _http_client.post(
+            f"{INFOBIP_BASE}/audio", headers=headers, json=payload
+        )
         resp.raise_for_status()
         data = resp.json()
     except httpx.HTTPError as exc:
         logger.error("send_audio: failed — {}", exc)
         raise exceptions.BadRequestException("Failed to send audio message.")
 
-    message_id = data.get("messages", [{}])[0].get("id")
+    message_id = _infobip_msg_id(data)
     logger.info("send_audio: sent to {} — msg_id={}", phone, message_id)
 
     # WhatsApp audio messages don't support captions, so send as follow-up text
@@ -198,31 +175,31 @@ async def send_audio(to: str, audio_url: str, caption: str | None = None) -> dic
 async def send_product_message(
     to: str, caption: str, media_urls: list[str]
 ) -> dict[str, Any]:
-    """Send product media with caption.
-    - Single media: sends as image/video with caption attached (one neat bubble).
+    """Send product media with caption via Infobip.
+    - Single media: sends as image/video with caption attached.
     - Multiple media: sends all plain first, then caption as separate text."""
     phone = _normalize_phone(to)
-    headers = _meta_headers()
+    headers = _infobip_headers()
     sent_ids: list[str] = []
 
     if len(media_urls) == 1:
-        # Single media — attach caption directly for a clean single bubble
         url = media_urls[0]
         media_type = _detect_media_type(url)
         payload = {
-            "messaging_product": "whatsapp",
+            "from": INFOBIP_SENDER,
             "to": phone,
-            "type": media_type,
-            media_type: {"link": url},
+            "content": {"mediaUrl": url},
         }
         if caption:
-            payload[media_type]["caption"] = caption.strip()
+            payload["content"]["caption"] = caption.strip()
 
         try:
-            resp = await _http_client.post(META_API_BASE, headers=headers, json=payload)
+            resp = await _http_client.post(
+                f"{INFOBIP_BASE}/{media_type}", headers=headers, json=payload
+            )
             resp.raise_for_status()
             data = resp.json()
-            msg_id = data.get("messages", [{}])[0].get("id")
+            msg_id = _infobip_msg_id(data)
             if msg_id:
                 sent_ids.append(msg_id)
         except httpx.HTTPError as exc:
@@ -233,18 +210,17 @@ async def send_product_message(
         for url in media_urls:
             media_type = _detect_media_type(url)
             payload = {
-                "messaging_product": "whatsapp",
+                "from": INFOBIP_SENDER,
                 "to": phone,
-                "type": media_type,
-                media_type: {"link": url},
+                "content": {"mediaUrl": url},
             }
             try:
                 resp = await _http_client.post(
-                    META_API_BASE, headers=headers, json=payload
+                    f"{INFOBIP_BASE}/{media_type}", headers=headers, json=payload
                 )
                 resp.raise_for_status()
                 data = resp.json()
-                msg_id = data.get("messages", [{}])[0].get("id")
+                msg_id = _infobip_msg_id(data)
                 if msg_id:
                     sent_ids.append(msg_id)
             except httpx.HTTPError as exc:
@@ -252,18 +228,17 @@ async def send_product_message(
 
         if caption:
             text_payload = {
-                "messaging_product": "whatsapp",
+                "from": INFOBIP_SENDER,
                 "to": phone,
-                "type": "text",
-                "text": {"body": caption.strip()},
+                "content": {"text": caption.strip()},
             }
             try:
                 resp = await _http_client.post(
-                    META_API_BASE, headers=headers, json=text_payload
+                    f"{INFOBIP_BASE}/text", headers=headers, json=text_payload
                 )
                 resp.raise_for_status()
                 data = resp.json()
-                msg_id = data.get("messages", [{}])[0].get("id")
+                msg_id = _infobip_msg_id(data)
                 if msg_id:
                     sent_ids.append(msg_id)
             except httpx.HTTPError as exc:
@@ -279,39 +254,38 @@ async def send_interactive_buttons(
     header: str = "",
     footer: str = "",
 ) -> dict[str, Any]:
-    """Send an interactive button message (max 3 buttons).
+    """Send an interactive button message (max 3 buttons) via Infobip.
     buttons: [{"id": "btn_home", "title": "Home"}, ...]"""
 
     phone = _normalize_phone(to)
-    headers = _meta_headers()
+    headers = _infobip_headers()
 
     action_buttons = [
-        {"type": "reply", "reply": {"id": btn["id"], "title": btn["title"]}}
+        {"type": "REPLY", "id": btn["id"], "title": btn["title"]}
         for btn in buttons[:3]
     ]
 
     payload: dict[str, Any] = {
-        "messaging_product": "whatsapp",
+        "from": INFOBIP_SENDER,
         "to": phone,
-        "type": "interactive",
-        "interactive": {
-            "type": "button",
+        "content": {
             "body": {"text": body},
             "action": {"buttons": action_buttons},
         },
     }
 
     if header:
-        payload["interactive"]["header"] = {"type": "text", "text": header}
+        payload["content"]["header"] = {"type": "TEXT", "text": header}
     if footer:
-        payload["interactive"]["footer"] = {"text": footer}
+        payload["content"]["footer"] = {"text": footer}
 
     try:
         logger.info(
-            "send_interactive_buttons: POST to {} for phone {}", META_API_BASE, phone
+            "send_interactive_buttons: POST for phone {}", phone
         )
-        logger.debug("send_interactive_buttons: payload={}", payload)
-        resp = await _http_client.post(META_API_BASE, headers=headers, json=payload)
+        resp = await _http_client.post(
+            f"{INFOBIP_BASE}/interactive/buttons", headers=headers, json=payload
+        )
         logger.info(
             "send_interactive_buttons: HTTP {} response={}", resp.status_code, resp.text
         )
@@ -323,7 +297,7 @@ async def send_interactive_buttons(
             "Failed to send interactive message.", error_detail=str(exc)
         )
 
-    message_id = data.get("messages", [{}])[0].get("id")
+    message_id = _infobip_msg_id(data)
     return {"message_id": message_id, "status": "sent", "to": phone}
 
 
@@ -335,33 +309,33 @@ async def send_interactive_list(
     header: str = "",
     footer: str = "",
 ) -> dict[str, Any]:
-    """Send an interactive list message.
+    """Send an interactive list message via Infobip.
     sections: [{"title": "Section", "rows": [{"id": "row_1", "title": "Option 1", "description": "..."}]}]"""
 
     phone = _normalize_phone(to)
-    headers = _meta_headers()
+    headers = _infobip_headers()
 
     payload: dict[str, Any] = {
-        "messaging_product": "whatsapp",
+        "from": INFOBIP_SENDER,
         "to": phone,
-        "type": "interactive",
-        "interactive": {
-            "type": "list",
+        "content": {
             "body": {"text": body},
             "action": {
-                "button": button_text,
+                "title": button_text,
                 "sections": sections,
             },
         },
     }
 
     if header:
-        payload["interactive"]["header"] = {"type": "text", "text": header}
+        payload["content"]["header"] = {"type": "TEXT", "text": header}
     if footer:
-        payload["interactive"]["footer"] = {"text": footer}
+        payload["content"]["footer"] = {"text": footer}
 
     try:
-        resp = await _http_client.post(META_API_BASE, headers=headers, json=payload)
+        resp = await _http_client.post(
+            f"{INFOBIP_BASE}/interactive/list", headers=headers, json=payload
+        )
         resp.raise_for_status()
         data = resp.json()
     except httpx.HTTPError as exc:
@@ -370,7 +344,7 @@ async def send_interactive_list(
             "Failed to send interactive message.", error_detail=str(exc)
         )
 
-    message_id = data.get("messages", [{}])[0].get("id")
+    message_id = _infobip_msg_id(data)
     return {"message_id": message_id, "status": "sent", "to": phone}
 
 
@@ -422,7 +396,6 @@ async def identify_sender(phone: str, db: AsyncSession) -> str:
     phone_value = phone_value.lstrip("+")
 
     # Build all possible phone formats to match against DB
-    # Handles: 2347039487884, +2347039487884, 07039487884, 7039487884
     phone_variants = {phone_value, "+" + phone_value}
 
     if phone_value.startswith("234") and len(phone_value) > 10:
@@ -504,10 +477,6 @@ async def notify_all_staff(
     logger.info(
         "notify_all_staff: found {} active staff with whatsapp numbers", len(recipients)
     )
-    for r in recipients:
-        logger.info(
-            "notify_all_staff: staff '{}' → raw number '{}'", r.name, r.whatsapp_number
-        )
 
     sent_count = 0
     failed: list[dict[str, str]] = []
@@ -571,32 +540,47 @@ async def notify_all_staff(
 
 
 # ──────────────────────────────────────────────────────────────
+# Meta WhatsApp Cloud API implementation (commented out)
+# ──────────────────────────────────────────────────────────────
+
+# META_API_BASE = (
+#     f"https://graph.facebook.com/{Config.META_WHATSAPP_API_VERSION}"
+#     f"/{Config.META_WHATSAPP_PHONE_NUMBER_ID}/messages"
+# )
+#
+# def _meta_headers() -> dict[str, str]:
+#     token = Config.META_WHATSAPP_ACCESS_TOKEN
+#     if not token:
+#         raise exceptions.InternalServerException(
+#             "Meta WhatsApp access token is not configured. Set META_WHATSAPP_ACCESS_TOKEN."
+#         )
+#     return {
+#         "Authorization": f"Bearer {token}",
+#         "Content-Type": "application/json",
+#     }
+#
+# async def send_message(to, body, media_urls=None):
+#     """Meta implementation — see above for Infobip version."""
+#     ...
+#
+# async def send_interactive_buttons(to, body, buttons, header="", footer=""):
+#     """Meta implementation — see above for Infobip version."""
+#     ...
+#
+# async def send_interactive_list(to, body, button_text, sections, header="", footer=""):
+#     """Meta implementation — see above for Infobip version."""
+#     ...
+
+
+# ──────────────────────────────────────────────────────────────
 # Twilio implementation (commented out — kept for reference)
 # ──────────────────────────────────────────────────────────────
 
-# import os
 # from twilio.base.exceptions import TwilioRestException
 # from twilio.rest import Client
 #
-#
 # def _format_twilio_whatsapp(number: str) -> str:
-# 	if not number or not number.strip():
-# 		raise exceptions.BadRequestException("A valid WhatsApp number is required.")
-#
-# 	value = number.strip()
-# 	if value.lower().startswith("whatsapp:"):
-# 		return value
-#
-# 	return f"whatsapp:{value}"
-#
+# 	...
 #
 # def _get_twilio_client() -> Client:
-# 	account_sid = Config.TWILIO_ACCOUNT_SID or os.getenv("TWILIO_ACCOUNT_SID")
-# 	auth_token = Config.TWILIO_AUTH_TOKEN or os.getenv("TWILIO_AUTH_TOKEN")
-#
-# 	if not account_sid or not auth_token:
-# 		raise exceptions.InternalServerException(
-# 			"Twilio credentials are not configured. Set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN."
-# 		)
-#
-# 	return Client(account_sid, auth_token)
+# 	...

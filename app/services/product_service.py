@@ -94,7 +94,17 @@ async def delete_product_media_item(db: AsyncSession, product_id: str, media_url
     return product_schema.ProductResponse.model_validate(product)
 
 
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_VIDEO_TYPES = {"video/mp4", "video/3gpp"}
+ALLOWED_MEDIA_TYPES = ALLOWED_IMAGE_TYPES | ALLOWED_VIDEO_TYPES
+
+
 async def upload_media(file, is_live: bool = False) -> dict:
+    if file.content_type not in ALLOWED_MEDIA_TYPES:
+        raise exceptions.BadRequestException(
+            f"Unsupported file type: {file.content_type}. "
+            f"Allowed: JPEG, PNG, WebP images and MP4, 3GP videos."
+        )
     content = await file.read()
     result = cloudinary.uploader.upload(
         content,

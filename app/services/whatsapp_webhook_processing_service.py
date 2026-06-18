@@ -29,75 +29,83 @@ class IncomingWhatsAppPayload:
     profile_name: str | None
     wa_id: str | None
     reply_to_message_id: str | None = None
-    interactive_id: str | None = None  # button/list reply ID (e.g. "handoff_resolve_yes")
+    interactive_id: str | None = None  # button/list reply ID
 
+
+# ──────────────────────────────────────────────────────────────
+# Infobip inbound webhook parser
+# ──────────────────────────────────────────────────────────────
 
 def parse_incoming_payload(data: dict[str, Any]) -> IncomingWhatsAppPayload | None:
+    """Parse an inbound Infobip WhatsApp webhook payload.
+
+    Infobip sends a flat structure:
+    {
+      "results": [{
+        "from": "2348012345678",
+        "to": "2349XXXXXXXX",
+        "messageId": "...",
+        "message": {"type": "TEXT", "text": "Hello"},
+        "contact": {"name": "Customer Name"}
+      }]
+    }
+    """
     try:
-        entry = data.get("entry", [])
-        if not entry:
+        results = data.get("results")
+        if not results:
             return None
 
-        changes = entry[0].get("changes", [])
-        if not changes:
-            return None
+        msg_data = results[0]
+        sender_number = msg_data.get("from", "")
+        message_id = msg_data.get("messageId", "")
+        contact = msg_data.get("contact", {})
+        profile_name = contact.get("name")
+        wa_id = sender_number  # Infobip uses the phone number as wa_id
 
-        value = changes[0].get("value", {})
-        messages = value.get("messages")
-        if not messages:
-            return None
-
-        msg = messages[0]
-        contacts = value.get("contacts", [])
-        contact = contacts[0] if contacts else {}
-
-        sender_number = msg.get("from", "")
-        message_id = msg.get("id", "")
-        msg_type = msg.get("type", "text")
-        wa_id = contact.get("wa_id", sender_number)
-        profile_name = contact.get("profile", {}).get("name")
-
-        context = msg.get("context", {})
-        reply_to_message_id = context.get("id") if context else None
+        message = msg_data.get("message", {})
+        msg_type = message.get("type", "TEXT").upper()
 
         body = ""
         media_urls = []
         num_media = 0
         interactive_id = None
+        reply_to_message_id = None
 
-        if msg_type == "text":
-            body = msg.get("text", {}).get("body", "")
+        # Check for reply context
+        context = msg_data.get("context", {})
+        if context:
+            reply_to_message_id = context.get("messageId")
 
-        elif msg_type in ("image", "video", "audio", "document"):
-            media_obj = msg.get(msg_type, {})
-            caption = media_obj.get("caption", "")
-            body = caption
-            media_id = media_obj.get("id", "")
-            if media_id:
-                media_urls = [media_id]
+        if msg_type == "TEXT":
+            body = message.get("text", "")
+
+        elif msg_type in ("IMAGE", "VIDEO", "AUDIO", "DOCUMENT"):
+            body = message.get("caption", "")
+            media_url = message.get("url", "")
+            if media_url:
+                media_urls = [media_url]
                 num_media = 1
 
-        elif msg_type == "sticker":
+        elif msg_type == "STICKER":
             body = "[Sticker]"
 
-        elif msg_type == "location":
-            loc = msg.get("location", {})
-            body = f"[Location: {loc.get('latitude', '')}, {loc.get('longitude', '')}]"
+        elif msg_type == "LOCATION":
+            lat = message.get("latitude", "")
+            lon = message.get("longitude", "")
+            body = f"[Location: {lat}, {lon}]"
 
-        elif msg_type == "contacts":
+        elif msg_type == "CONTACT":
             body = "[Contact card shared]"
 
-        elif msg_type == "interactive":
-            interactive = msg.get("interactive", {})
-            interactive_type = interactive.get("type", "")
-            if interactive_type == "button_reply":
-                body = interactive.get("button_reply", {}).get("title", "")
-                interactive_id = interactive.get("button_reply", {}).get("id", "")
-            elif interactive_type == "list_reply":
-                body = interactive.get("list_reply", {}).get("title", "")
-                interactive_id = interactive.get("list_reply", {}).get("id", "")
+        elif msg_type == "INTERACTIVE_BUTTON_REPLY":
+            body = message.get("title", "")
+            interactive_id = message.get("id", "")
 
-        resolved_type = _resolve_meta_message_type(msg_type)
+        elif msg_type == "INTERACTIVE_LIST_REPLY":
+            body = message.get("title", "")
+            interactive_id = message.get("id", "")
+
+        resolved_type = _resolve_infobip_message_type(msg_type)
 
         return IncomingWhatsAppPayload(
             sender_number=sender_number,
@@ -116,19 +124,96 @@ def parse_incoming_payload(data: dict[str, Any]) -> IncomingWhatsAppPayload | No
         return None
 
 
-def _resolve_meta_message_type(msg_type: str) -> str:
+def _resolve_infobip_message_type(msg_type: str) -> str:
+    """Map Infobip message types to internal MessageType values."""
     mapping = {
-        "text": utils.MessageType.TEXT.value,
-        "image": utils.MessageType.IMAGE.value,
-        "video": utils.MessageType.VIDEO.value,
-        "audio": utils.MessageType.AUDIO.value,
-        "document": utils.MessageType.DOCUMENT.value,
-        "sticker": utils.MessageType.IMAGE.value,
-        "location": utils.MessageType.TEXT.value,
-        "contacts": utils.MessageType.TEXT.value,
-        "interactive": utils.MessageType.TEXT.value,
+        "TEXT": utils.MessageType.TEXT.value,
+        "IMAGE": utils.MessageType.IMAGE.value,
+        "VIDEO": utils.MessageType.VIDEO.value,
+        "AUDIO": utils.MessageType.AUDIO.value,
+        "DOCUMENT": utils.MessageType.DOCUMENT.value,
+        "STICKER": utils.MessageType.IMAGE.value,
+        "LOCATION": utils.MessageType.TEXT.value,
+        "CONTACT": utils.MessageType.TEXT.value,
+        "INTERACTIVE_BUTTON_REPLY": utils.MessageType.TEXT.value,
+        "INTERACTIVE_LIST_REPLY": utils.MessageType.TEXT.value,
     }
     return mapping.get(msg_type, utils.MessageType.TEXT.value)
+
+
+# ──────────────────────────────────────────────────────────────
+# Meta Cloud API parser (commented out)
+# ──────────────────────────────────────────────────────────────
+
+# def parse_incoming_payload(data: dict[str, Any]) -> IncomingWhatsAppPayload | None:
+#     """Parse an inbound Meta WhatsApp Cloud API webhook payload."""
+#     try:
+#         entry = data.get("entry", [])
+#         if not entry:
+#             return None
+#         changes = entry[0].get("changes", [])
+#         if not changes:
+#             return None
+#         value = changes[0].get("value", {})
+#         messages = value.get("messages")
+#         if not messages:
+#             return None
+#         msg = messages[0]
+#         contacts = value.get("contacts", [])
+#         contact = contacts[0] if contacts else {}
+#         sender_number = msg.get("from", "")
+#         message_id = msg.get("id", "")
+#         msg_type = msg.get("type", "text")
+#         wa_id = contact.get("wa_id", sender_number)
+#         profile_name = contact.get("profile", {}).get("name")
+#         context = msg.get("context", {})
+#         reply_to_message_id = context.get("id") if context else None
+#         body = ""
+#         media_urls = []
+#         num_media = 0
+#         interactive_id = None
+#         if msg_type == "text":
+#             body = msg.get("text", {}).get("body", "")
+#         elif msg_type in ("image", "video", "audio", "document"):
+#             media_obj = msg.get(msg_type, {})
+#             caption = media_obj.get("caption", "")
+#             body = caption
+#             media_id = media_obj.get("id", "")
+#             if media_id:
+#                 media_urls = [media_id]
+#                 num_media = 1
+#         elif msg_type == "interactive":
+#             interactive = msg.get("interactive", {})
+#             interactive_type = interactive.get("type", "")
+#             if interactive_type == "button_reply":
+#                 body = interactive.get("button_reply", {}).get("title", "")
+#                 interactive_id = interactive.get("button_reply", {}).get("id", "")
+#             elif interactive_type == "list_reply":
+#                 body = interactive.get("list_reply", {}).get("title", "")
+#                 interactive_id = interactive.get("list_reply", {}).get("id", "")
+#         resolved_type = _resolve_meta_message_type(msg_type)
+#         return IncomingWhatsAppPayload(
+#             sender_number=sender_number, body=body, message_sid=message_id,
+#             num_media=num_media, media_urls=media_urls, message_type=resolved_type,
+#             profile_name=profile_name, wa_id=wa_id,
+#             reply_to_message_id=reply_to_message_id, interactive_id=interactive_id,
+#         )
+#     except (KeyError, IndexError):
+#         return None
+#
+# def _resolve_meta_message_type(msg_type: str) -> str:
+#     mapping = {
+#         "text": utils.MessageType.TEXT.value,
+#         "image": utils.MessageType.IMAGE.value,
+#         "video": utils.MessageType.VIDEO.value,
+#         "audio": utils.MessageType.AUDIO.value,
+#         "document": utils.MessageType.DOCUMENT.value,
+#         "sticker": utils.MessageType.IMAGE.value,
+#         "location": utils.MessageType.TEXT.value,
+#         "contacts": utils.MessageType.TEXT.value,
+#         "interactive": utils.MessageType.TEXT.value,
+#     }
+#     return mapping.get(msg_type, utils.MessageType.TEXT.value)
 
 
 async def resolve_reply_context(db: AsyncSession, reply_to_message_id: str | None) -> str | None:
@@ -157,15 +242,13 @@ async def ensure_not_duplicate_event(db: AsyncSession, message_sid: str) -> bool
     except exceptions.NotFoundException:
         await processed_webhook_service.create_processed_webhook(
             db,
-            ProcessedWebhookSchema(source="meta", event_id=event_id),
+            ProcessedWebhookSchema(source="infobip", event_id=event_id),
         )
         return True
 
 
 async def get_or_create_customer(db: AsyncSession, payload: IncomingWhatsAppPayload):
-    # Check if the sender is a staff member (using phone variant resolution
-    # for Nigerian formats: 070..., 234..., +234...) — staff should never be
-    # created as customers.
+    # Check if the sender is a staff member
     staff = await whatsapp_staff_webhook_service.get_staff_by_phone(
         db, payload.sender_number
     )

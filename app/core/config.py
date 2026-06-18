@@ -30,11 +30,16 @@ class Config:
     # TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
     # TWILIO_WHATSAPP_NUMBER = os.getenv("TWILIO_WHATSAPP_NUMBER")
 
-    # Meta WhatsApp Cloud API
-    META_WHATSAPP_PHONE_NUMBER_ID = os.getenv("META_WHATSAPP_PHONE_NUMBER_ID")
-    META_WHATSAPP_ACCESS_TOKEN = os.getenv("META_WHATSAPP_ACCESS_TOKEN")
-    META_WHATSAPP_VERIFY_TOKEN = os.getenv("META_WHATSAPP_VERIFY_TOKEN", "my_verify_token")
-    META_WHATSAPP_API_VERSION = os.getenv("META_WHATSAPP_API_VERSION", "v21.0")
+    # Infobip WhatsApp API
+    INFOBIP_API_KEY = os.getenv("INFOBIP_API_KEY")
+    INFOBIP_BASE_URL = os.getenv("INFOBIP_BASE_URL")  # e.g. https://xyz123.api.infobip.com
+    INFOBIP_SENDER_NUMBER = os.getenv("INFOBIP_SENDER_NUMBER")  # your WhatsApp sender number
+
+    # Meta WhatsApp Cloud API (commented out — switched to Infobip)
+    # META_WHATSAPP_PHONE_NUMBER_ID = os.getenv("META_WHATSAPP_PHONE_NUMBER_ID")
+    # META_WHATSAPP_ACCESS_TOKEN = os.getenv("META_WHATSAPP_ACCESS_TOKEN")
+    # META_WHATSAPP_VERIFY_TOKEN = os.getenv("META_WHATSAPP_VERIFY_TOKEN", "my_verify_token")
+    # META_WHATSAPP_API_VERSION = os.getenv("META_WHATSAPP_API_VERSION", "v21.0")
     # CLOUDINARY_URL = os.getenv("CLOUDINARY_URL")
     # CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY")
     # CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET")
