@@ -58,11 +58,16 @@ def parse_incoming_payload(data: dict[str, Any]) -> IncomingWhatsAppPayload | No
         msg_data = results[0]
         sender_number = msg_data.get("from", "")
         message_id = msg_data.get("messageId", "")
+
+        # Delivery/seen reports don't have "from" or "message" — skip them
+        message = msg_data.get("message")
+        if not sender_number or not message:
+            return None
+
         contact = msg_data.get("contact", {})
         profile_name = contact.get("name")
-        wa_id = sender_number  # Infobip uses the phone number as wa_id
+        wa_id = sender_number
 
-        message = msg_data.get("message", {})
         msg_type = message.get("type", "TEXT").upper()
 
         body = ""
