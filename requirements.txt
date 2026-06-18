@@ -30,8 +30,6 @@ aiofiles
 pyjwt
 pwdlib[argon2]
 
-# Unstructured data processing
-unstructured[all-docs]
 cloudinary
 
 
