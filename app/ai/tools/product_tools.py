@@ -18,10 +18,8 @@ async def search_products(
     skip: int = 0,
     limit: int = 10,
 ) -> str:
-    """Search for products in the store by name, description, price range, SKU, or tag.
-    Use this when a customer asks about products, prices, availability, or wants to browse.
-    The tag parameter searches product tags for wider matching (e.g. "dress", "ankara", "gadget").
-    If searching by name returns no results, try searching by tag instead for broader matches.
+    """Search for products in the store. ALWAYS use the name parameter first — it searches product names.
+    Only use tag if you already tried name and got no results.
     Use skip and limit for pagination.
     Returns a formatted list of matching products with prices and variants."""
 
@@ -44,11 +42,22 @@ async def search_products(
         limit=limit,
     )
 
-    # If name search returned nothing, automatically try tag search as fallback
+    # If name search returned nothing, try tag search as fallback
     if not products and name and not tag:
         products = await product_service.search_products(
             db,
             tag=name,
+            min_price=min_price,
+            max_price=max_price,
+            skip=skip,
+            limit=limit,
+        )
+
+    # If LLM used tag instead of name, try name as fallback
+    if not products and tag and not name:
+        products = await product_service.search_products(
+            db,
+            name=tag,
             min_price=min_price,
             max_price=max_price,
             skip=skip,
