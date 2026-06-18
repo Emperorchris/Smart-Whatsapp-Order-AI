@@ -120,13 +120,14 @@ async def send_message(
     }
 
     try:
-        resp = await _http_client.post(
-            f"{INFOBIP_BASE}/text", headers=headers, json=text_payload
-        )
+        url = f"{INFOBIP_BASE}/text"
+        logger.info("send_message: POST {} to={}", url, phone)
+        resp = await _http_client.post(url, headers=headers, json=text_payload)
+        logger.info("send_message: HTTP {} response={}", resp.status_code, resp.text[:500])
         resp.raise_for_status()
         data = resp.json()
     except httpx.HTTPError as exc:
-        logger.error("Failed to send WhatsApp message: %s", exc)
+        logger.error("Failed to send WhatsApp message: {}", exc)
         raise exceptions.BadRequestException(
             "Failed to send WhatsApp message.", error_detail=str(exc)
         )
