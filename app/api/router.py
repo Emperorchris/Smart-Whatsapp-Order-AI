@@ -21,7 +21,6 @@ from .endpoints.store_settings_endpoints import settings_router
 from .endpoints.audit_log_endpoints import audit_router
 from .endpoints.segmentation_endpoints import segmentation_router
 from .endpoints.broadcast_endpoints import broadcast_router
-from .endpoints.demo_endpoints import demo_router
 
 api_router = APIRouter()
 
@@ -47,4 +46,3 @@ api_router.include_router(settings_router)
 api_router.include_router(audit_router)
 api_router.include_router(segmentation_router)
 api_router.include_router(broadcast_router)
-api_router.include_router(demo_router)

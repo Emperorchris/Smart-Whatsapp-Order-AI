@@ -35,10 +35,6 @@ class Config:
     META_WHATSAPP_ACCESS_TOKEN = os.getenv("META_WHATSAPP_ACCESS_TOKEN")
     META_WHATSAPP_VERIFY_TOKEN = os.getenv("META_WHATSAPP_VERIFY_TOKEN", "my_verify_token")
     META_WHATSAPP_API_VERSION = os.getenv("META_WHATSAPP_API_VERSION", "v21.0")
-
-    # Demo mode: set to "true" to enable automatic data reset every 24 hours
-    DEMO_MODE = os.getenv("DEMO_MODE", "false").lower() == "true"
-    DEMO_RESET_HOUR = int(os.getenv("DEMO_RESET_HOUR", 3))  # Hour (UTC) to run daily reset
     # CLOUDINARY_URL = os.getenv("CLOUDINARY_URL")
     # CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY")
     # CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET")
