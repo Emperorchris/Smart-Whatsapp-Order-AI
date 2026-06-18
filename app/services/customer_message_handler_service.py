@@ -237,6 +237,10 @@ async def process_customer_message(
         product_blocks[-1] = (f"{last_text}\n\n{ai_reply}", last_media)
         ai_reply = ""
 
+    logger.info(
+        "process_customer_message: sending reply — ai_reply_len={}, product_blocks={}, voice={}",
+        len(ai_reply), len(product_blocks), customer_sent_voice_note,
+    )
     await _send_reply(db, payload, active_conversation, ai_reply, product_blocks, customer_sent_voice_note)
 
 
@@ -287,7 +291,7 @@ async def _send_reply(
                             ),
                         )
                 except Exception as exc:
-                    logger.warning("Failed to send product block: %s", exc)
+                    logger.opt(exception=True).error("Failed to send product block: {}", exc)
 
             if ai_reply:
                 await _dispatch_text_or_voice(db, payload, active_conversation, ai_reply, reply_with_voice)
