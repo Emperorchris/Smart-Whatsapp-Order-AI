@@ -262,17 +262,26 @@ async def _send_reply(
             # Send product blocks sequentially to preserve display order
             for block_text, block_media in product_blocks:
                 try:
+                    result_msg = None
                     if block_media:
-                        result_msg = await whatsapp_service.send_product_message(
-                            to=payload.sender_number,
-                            caption=block_text,
-                            media_urls=block_media,
-                        )
-                    else:
+                        try:
+                            result_msg = await whatsapp_service.send_product_message(
+                                to=payload.sender_number,
+                                caption=block_text,
+                                media_urls=block_media,
+                            )
+                        except Exception as media_exc:
+                            logger.warning("Media send failed, falling back to text: {}", media_exc)
+
+                    # Fallback: send as plain text if no media or media send failed/returned no ID
+                    if not result_msg or not (result_msg.get("message_id") or result_msg.get("media_ids")):
+                        if result_msg:
+                            logger.warning("Media send returned no message_id, falling back to text")
                         result_msg = await whatsapp_service.send_message(
                             to=payload.sender_number,
                             body=block_text,
                         )
+
                     wamid = (
                         result_msg.get("message_id")
                         or (result_msg.get("media_ids") or [None])[-1]
