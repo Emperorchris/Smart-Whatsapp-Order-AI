@@ -27,6 +27,11 @@ async def search_products(
 
     db = config["configurable"]["db"]
 
+    logger.info(
+        "search_products called — name={}, description={}, tag={}, min_price={}, max_price={}, sku={}",
+        name, description, tag, min_price, max_price, sku,
+    )
+
     products = await product_service.search_products(
         db,
         name=name,
@@ -49,6 +54,8 @@ async def search_products(
             skip=skip,
             limit=limit,
         )
+
+    logger.info("search_products result — {} product(s) found", len(products))
 
     if not products:
         return "No products found matching your search."
