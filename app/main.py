@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
@@ -5,13 +6,21 @@ from slowapi.errors import RateLimitExceeded
 from .core import Config
 from .core.exceptions import register_exception_handlers
 from .core.rate_limiter import limiter
+from .core.scheduler import start_scheduler, stop_scheduler
 from .api.router import api_router
 from .api.endpoints.websocket_endpoints import ws_router
 from .db.db_engine import AsyncSessionLocal
 from sqlalchemy import text
 
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    start_scheduler()
+    yield
+    stop_scheduler()
+
+
+app = FastAPI(lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 

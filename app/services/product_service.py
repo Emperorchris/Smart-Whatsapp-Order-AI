@@ -298,7 +298,9 @@ async def search_products(
         query = query.filter(product_model.Product.is_active == is_active)
 
     if name:
-        query = query.filter(product_model.Product.name.ilike(f"%{name}%"))
+        # Split into words so "Nike shoes" matches "Nike Free RN Flyknit Running Shoes"
+        for word in name.split():
+            query = query.filter(product_model.Product.name.ilike(f"%{word}%"))
     if category_id:
         query = query.filter(product_model.Product.category_id == category_id)
     if min_price is not None:
