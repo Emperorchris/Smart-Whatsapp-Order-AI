@@ -180,7 +180,7 @@ async def get_all_products(db: AsyncSession, skip: int = 0, limit: int = 50, act
     query = select(product_model.Product)
     if active_only:
         query = query.filter(product_model.Product.is_active.is_(True))
-    result = await db.execute(query.offset(skip).limit(limit))
+    result = await db.execute(query.order_by(product_model.Product.created_at.desc()).offset(skip).limit(limit))
     products = result.scalars().all()
     return [product_schema.ProductResponse.model_validate(p) for p in products]
 
@@ -214,7 +214,7 @@ async def get_product_names_paginated(
     # Paginated results
     offset = (page - 1) * page_size
     result = await db.execute(
-        query.order_by(product_model.Product.name).offset(offset).limit(page_size)
+        query.order_by(product_model.Product.created_at.desc()).offset(offset).limit(page_size)
     )
     rows = result.all()
 
@@ -325,7 +325,7 @@ async def search_products(
             cast(product_model.Product.tags, String).ilike(f"%{tag}%")
         )
 
-    result = await db.execute(query.offset(skip).limit(limit))
+    result = await db.execute(query.order_by(product_model.Product.created_at.desc()).offset(skip).limit(limit))
     products = result.scalars().all()
     return [product_schema.ProductResponse.model_validate(p) for p in products]
 
