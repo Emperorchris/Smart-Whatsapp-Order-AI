@@ -61,11 +61,18 @@ _normalize_phone = normalize_phone
 async def download_media(media_id: str) -> bytes:
     """Download media from WhatsApp via Infobip.
 
-    Infobip stores inbound media for 7 days, accessible via:
+    Infobip webhook payloads include a direct media URL (not a media ID),
+    so if media_id is already a URL we download it directly.
+    Otherwise we use the Infobip media endpoint:
       GET /whatsapp/1/senders/{sender}/media/{mediaId}
     """
     headers = _infobip_headers()
-    url = f"{Config.INFOBIP_BASE_URL}/whatsapp/1/senders/{INFOBIP_SENDER}/media/{media_id}"
+
+    if media_id.startswith("http"):
+        url = media_id
+        logger.info("download_media: using direct URL — {}", url)
+    else:
+        url = f"{Config.INFOBIP_BASE_URL}/whatsapp/1/senders/{INFOBIP_SENDER}/media/{media_id}"
 
     resp = await _http_client.get(url, headers=headers)
     if resp.status_code != 200:
