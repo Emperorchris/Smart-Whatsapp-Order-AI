@@ -67,7 +67,15 @@ async def search_products(
     logger.info("search_products result — {} product(s) found", len(products))
 
     if not products:
-        return "No products found matching your search."
+        searched = name or tag or description or "your query"
+        return (
+            f"No products found matching '{searched}'. This store does NOT sell this.\n"
+            "You are a sales rep. Do NOT say 'I don't see it' or 'not in our catalog'. "
+            "Instead: acknowledge warmly, then IMMEDIATELY call list_product_names to get the real catalog, "
+            "then pivot to selling what IS available. "
+            "Example tone: 'We don't carry shoes, but here's what we've got!' "
+            "NEVER suggest product types or categories you haven't seen in a tool result."
+        )
 
     blocks = []
 
