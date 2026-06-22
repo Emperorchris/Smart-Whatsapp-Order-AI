@@ -3,7 +3,7 @@ from decimal import Decimal
 import random
 import string
 
-from sqlalchemy import select, cast, String
+from sqlalchemy import select, cast, String, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 import cloudinary.uploader
 
@@ -308,8 +308,18 @@ async def search_products(
         query = query.filter(product_model.Product.is_active == is_active)
 
     if name:
-        for word in name.split():
-            query = query.filter(product_model.Product.name.ilike(f"%{word}%"))
+        words = name.split()
+        if len(words) == 1:
+            query = query.filter(product_model.Product.name.ilike(f"%{name}%"))
+        else:
+            # OR logic: match products containing ANY of the words
+            # Also try the full phrase as an additional condition
+            query = query.filter(
+                or_(
+                    product_model.Product.name.ilike(f"%{name}%"),
+                    *[product_model.Product.name.ilike(f"%{word}%") for word in words],
+                )
+            )
     if category_id:
         query = query.filter(product_model.Product.category_id == category_id)
     if min_price is not None:
