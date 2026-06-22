@@ -129,4 +129,4 @@ async def delete_product_media(product_id: str, body: DeleteMediaBody, db: DBSes
 
 @product_router.delete("/{product_id}", status_code=204)
 async def delete_product(product_id: str, db: DBSession, _: AdminOnly):
-    await product_service.delete_product(db, product_id)
+    await product_service.delete_product(db, product_id, hard_delete=True)
