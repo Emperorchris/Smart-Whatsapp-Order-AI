@@ -36,8 +36,23 @@ async def add_to_cart(
         logger.warning("add_to_cart: no products found for name={!r}", product_name)
         return f"Sorry, I couldn't find a product called '{product_name}'."
 
-    product = products[0]
-    logger.info("add_to_cart: matched product id={} name={!r}", product.id, product.name)
+    # Pick the product whose name best matches — count how many search words appear in the product name.
+    # This prevents broad OR matches from returning unrelated products (e.g. "Wallet" when customer asked for "Sunglasses").
+    search_words = [w.lower() for w in product_name.split() if w]
+
+    def _match_score(p):
+        p_name_lower = p.name.lower()
+        return sum(1 for w in search_words if w in p_name_lower)
+
+    best = max(products, key=_match_score)
+    best_score = _match_score(best)
+
+    if best_score == 0:
+        logger.warning("add_to_cart: no word overlap between '{}' and any result — rejecting match", product_name)
+        return f"Sorry, I couldn't find a product matching '{product_name}'. Could you check the name and try again?"
+
+    product = best
+    logger.info("add_to_cart: matched product id={} name={!r} (score={}/{})", product.id, product.name, best_score, len(search_words))
 
     variants = await get_variants_by_product_id(db, str(product.id))
     variant = None

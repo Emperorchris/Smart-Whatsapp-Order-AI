@@ -15,12 +15,9 @@ async def search_products(
     max_price: Optional[float] = None,
     sku: Optional[str] = None,
     tag: Optional[str] = None,
-    skip: int = 0,
-    limit: int = 10,
 ) -> str:
     """Search for products in the store. ALWAYS use the name parameter first — it searches product names.
     Only use tag if you already tried name and got no results.
-    Use skip and limit for pagination.
     Returns a formatted list of matching products with prices and variants."""
 
     db = config["configurable"]["db"]
@@ -38,8 +35,7 @@ async def search_products(
         max_price=max_price,
         sku=sku,
         tag=tag,
-        skip=skip,
-        limit=limit,
+        limit=50,
     )
 
     # If name search returned nothing, try tag search as fallback
@@ -49,8 +45,7 @@ async def search_products(
             tag=name,
             min_price=min_price,
             max_price=max_price,
-            skip=skip,
-            limit=limit,
+            limit=50,
         )
 
     # If LLM used tag instead of name, try name as fallback
@@ -60,8 +55,7 @@ async def search_products(
             name=tag,
             min_price=min_price,
             max_price=max_price,
-            skip=skip,
-            limit=limit,
+            limit=50,
         )
 
     logger.info("search_products result — {} product(s) found", len(products))
@@ -69,12 +63,14 @@ async def search_products(
     if not products:
         searched = name or tag or description or "your query"
         return (
-            f"No products found matching '{searched}'. This store does NOT sell this.\n"
-            "You are a sales rep. Do NOT say 'I don't see it' or 'not in our catalog'. "
-            "Instead: acknowledge warmly, then IMMEDIATELY call list_product_names to get the real catalog, "
-            "then pivot to selling what IS available. "
-            "Example tone: 'We don't carry shoes, but here's what we've got!' "
-            "NEVER suggest product types or categories you haven't seen in a tool result."
+            f"No products found matching '{searched}'. This store does NOT sell this item.\n"
+            "IMMEDIATELY call list_product_names now — do NOT reply to the customer yet.\n"
+            "After list_product_names runs, reply with ONE short sentence only.\n"
+            "CRITICAL: Do NOT describe what the store sells using words from the customer's query. "
+            "Do NOT invent categories like 'eye care', 'wellness', 'health products', etc. "
+            "You do not know what the store sells until you see the list.\n"
+            "✅ GOOD: 'We don't sell that, but check out what we do have!'\n"
+            "❌ BAD: 'We've got a wide range of eye care and wellness items' — NEVER do this."
         )
 
     blocks = []
@@ -155,7 +151,11 @@ async def list_product_names(config: RunnableConfig, page: int = 1) -> str:
                 )
                 return (
                     "Product list sent with a Show More button. "
-                    "Reply in one short line only. Do NOT mention totals, counts, remaining items, or page numbers."
+                    "Reply in ONE short sentence only. "
+                    "Do NOT mention totals, counts, remaining items, or page numbers. "
+                    "Do NOT describe or label the store's products — do NOT invent categories from the customer's query. "
+                    "✅ GOOD: 'We don't sell that, but check out what we do have!' "
+                    "❌ BAD: 'We've got a wide range of eye care and wellness items.'"
                 )
 
             # Last page: send plain text message with the remaining products
@@ -163,7 +163,11 @@ async def list_product_names(config: RunnableConfig, page: int = 1) -> str:
             logger.info("list_product_names: sent final page {} as text", page)
             return (
                 "Product list sent. "
-                "Reply in one short line only. Do NOT mention totals, counts, remaining items, or page numbers."
+                "Reply in ONE short sentence only. "
+                "Do NOT mention totals, counts, remaining items, or page numbers. "
+                "Do NOT describe or label the store's products — do NOT invent categories from the customer's query. "
+                "✅ GOOD: 'We don't sell that, but check out what we do have!' "
+                "❌ BAD: 'We've got a wide range of eye care and wellness items.'"
             )
         except Exception as exc:
             logger.error("list_product_names: failed to send product list — {}", exc)
