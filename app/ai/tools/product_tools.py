@@ -69,7 +69,7 @@ async def search_products(
             "CRITICAL: Do NOT describe what the store sells using words from the customer's query. "
             "Do NOT invent categories like 'eye care', 'wellness', 'health products', etc. "
             "You do not know what the store sells until you see the list.\n"
-            "✅ GOOD: 'We don't sell that, but check out what we do have!'\n"
+            "✅ GOOD: 'We don't sell that at the moment, but check out what we do have!'\n"
             "❌ BAD: 'We've got a wide range of eye care and wellness items' — NEVER do this."
         )
 
@@ -154,7 +154,7 @@ async def list_product_names(config: RunnableConfig, page: int = 1) -> str:
                     "Reply in ONE short sentence only. "
                     "Do NOT mention totals, counts, remaining items, or page numbers. "
                     "Do NOT describe or label the store's products — do NOT invent categories from the customer's query. "
-                    "✅ GOOD: 'We don't sell that, but check out what we do have!' "
+                    "✅ GOOD: 'We don't sell that at the moment, but check out what we do have!' "
                     "❌ BAD: 'We've got a wide range of eye care and wellness items.'"
                 )
 
@@ -166,7 +166,7 @@ async def list_product_names(config: RunnableConfig, page: int = 1) -> str:
                 "Reply in ONE short sentence only. "
                 "Do NOT mention totals, counts, remaining items, or page numbers. "
                 "Do NOT describe or label the store's products — do NOT invent categories from the customer's query. "
-                "✅ GOOD: 'We don't sell that, but check out what we do have!' "
+                "✅ GOOD: 'We don't sell that at the moment, but check out what we do have!' "
                 "❌ BAD: 'We've got a wide range of eye care and wellness items.'"
             )
         except Exception as exc:
