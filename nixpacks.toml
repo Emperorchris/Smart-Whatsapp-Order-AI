@@ -1,2 +1,6 @@
 [phases.setup]
+nixPkgs = ["gcc-unwrapped.lib"]
 aptPkgs = ["libstdc++6", "libgomp1"]
+
+[phases.install]
+cmds = ["pip install -r requirements.txt"]
