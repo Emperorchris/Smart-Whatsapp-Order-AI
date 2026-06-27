@@ -311,9 +311,12 @@ async def search_product_by_image(
     'find this for me', 'is this available?', or similar."""
 
     db = config["configurable"]["db"]
-    
+
+    # Download image via whatsapp_service (handles Infobip auth)
+    image_bytes = await whatsapp_service.download_media(image_url)
+
     # Generate embedding from customer's image (pure image, no text)
-    embedding = await generate_image_embedding_from_url(image_url)
+    embedding = await generate_image_embedding_from_byte(image_bytes)
     
     # Search pgvector for nearest matches
     matches = await search_by_image(db, embedding, limit=5)
