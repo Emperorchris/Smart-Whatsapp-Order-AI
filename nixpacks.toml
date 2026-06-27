@@ -1,2 +1,5 @@
+[phases.setup]
+nixLibs = ["gcc-unwrapped.lib"]
+
 [phases.install]
 cmds = ["pip install -r requirements.txt"]
