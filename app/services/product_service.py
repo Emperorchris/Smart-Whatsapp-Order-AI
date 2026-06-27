@@ -3,6 +3,7 @@ from decimal import Decimal
 import random
 import string
 
+from loguru import logger
 from sqlalchemy import select, cast, String, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 import cloudinary.uploader
@@ -11,6 +12,7 @@ from ..db.schemas import product_schema
 from ..core import exceptions
 from ..db.model import product_model
 from ..core.config import CloudinaryConfig
+from . import embedding_service
 
 
 def _extract_public_id(url: str) -> str:
@@ -91,6 +93,17 @@ async def delete_product_media_item(db: AsyncSession, product_id: str, media_url
     await db.commit()
     await db.refresh(product)
 
+    # Update embedding: regenerate from new first image, or delete if no images left
+    first_image = next((m for m in (product.media or []) if m["type"] in ("image", "live_image")), None)
+    if first_image:
+        try:
+            emb = await embedding_service.generate_image_embedding_from_url(first_image["url"])
+            await embedding_service.store_product_embedding(db, str(product.id), emb)
+        except Exception as e:
+            logger.warning("Failed to regenerate embedding for product {}: {}", product.id, e)
+    else:
+        await embedding_service.delete_product_embedding(db, str(product.id))
+
     return product_schema.ProductResponse.model_validate(product)
 
 
@@ -141,6 +154,15 @@ async def create_product(db: AsyncSession, product_data: product_schema.ProductS
     suffix = ''.join(random.choices(string.ascii_uppercase + string.digits, k=10))
     tracking_id = f"{prefix}-{suffix}"
 
+    # Read first image bytes before upload consumes the file stream
+    first_image_bytes = None
+    if files:
+        for f in files:
+            if getattr(f, "filename", None) and f.filename and f.content_type in ALLOWED_IMAGE_TYPES:
+                first_image_bytes = await f.read()
+                await f.seek(0)  # reset so upload_media_files can read it again
+                break
+
     media = (await upload_media_files(files, is_live_flags=is_live_flags)) if files else None
 
     new_product = product_model.Product(
@@ -158,6 +180,18 @@ async def create_product(db: AsyncSession, product_data: product_schema.ProductS
     db.add(new_product)
     await db.commit()
     await db.refresh(new_product)
+
+    # Generate image embedding for visual search (using raw bytes — no network round-trip)
+    if first_image_bytes:
+        try:
+            emb = await embedding_service.generate_product_embedding(
+                image_bytes=first_image_bytes,
+                product_name=new_product.name,
+                product_description=new_product.description or "",
+            )
+            await embedding_service.store_product_embedding(db, str(new_product.id), emb)
+        except Exception as e:
+            logger.warning("Failed to generate embedding for product {}: {}", new_product.id, e)
 
     return product_schema.ProductResponse.model_validate(new_product)
 
@@ -266,6 +300,15 @@ async def update_product(db: AsyncSession, product_id: str, product_data: produc
         if dup_result.scalars().first():
             raise exceptions.ConflictException("SKU is already taken by another product.")
 
+    # Read first new image bytes before upload consumes the file stream
+    new_image_bytes = None
+    if files:
+        for f in files:
+            if getattr(f, "filename", None) and f.filename and f.content_type in ALLOWED_IMAGE_TYPES:
+                new_image_bytes = await f.read()
+                await f.seek(0)
+                break
+
     existing_media = product.media or []
     new_media = await upload_media_files(files or [], is_live_flags=is_live_flags)
     # Spread into a new list so SQLAlchemy detects the JSON column mutation
@@ -281,6 +324,18 @@ async def update_product(db: AsyncSession, product_id: str, product_data: produc
 
     await db.commit()
     await db.refresh(product)
+
+    # Regenerate embedding if new images were uploaded (using raw bytes)
+    if new_image_bytes:
+        try:
+            emb = await embedding_service.generate_product_embedding(
+                image_bytes=new_image_bytes,
+                product_name=product.name,
+                product_description=product.description or "",
+            )
+            await embedding_service.store_product_embedding(db, str(product.id), emb)
+        except Exception as e:
+            logger.warning("Failed to regenerate embedding for product {}: {}", product.id, e)
 
     return product_schema.ProductResponse.model_validate(product)
 
@@ -352,6 +407,7 @@ async def delete_product(db: AsyncSession, product_id: str, hard_delete: bool = 
     if hard_delete:
         _delete_product_media(product)
         await db.delete(product)
+        await embedding_service.delete_product_embedding(db, product_id)
     else:
         product.is_active = False
 

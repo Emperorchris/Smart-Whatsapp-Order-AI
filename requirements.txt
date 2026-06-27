@@ -8,6 +8,7 @@ supabase
 asyncpg
 greenlet
 psycopg2-binary
+pgvector
  
 # AI/LLM
 langchain
@@ -40,3 +41,6 @@ python-dateutil
 pytz
 loguru
 slowapi
+transformers 
+torch 
+Pillow

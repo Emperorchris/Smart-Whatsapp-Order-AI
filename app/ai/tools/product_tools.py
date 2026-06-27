@@ -4,6 +4,13 @@ from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
 from ...services import product_service, whatsapp_service
 from ...services.product_variant_service import get_variants_by_product_id
+from ...services.embedding_service import (
+    generate_image_embedding_from_url,
+    generate_image_embedding_from_byte,
+    generate_text_embedding,
+    search_by_image,
+)
+import torch
 
 
 @tool
@@ -291,6 +298,57 @@ async def get_product_videos(config: RunnableConfig, product_name: str) -> str:
     return f"[PRODUCT_START]\n{caption}\n[PRODUCT_MEDIA]{urls}[/PRODUCT_MEDIA]\n[PRODUCT_END]"
 
 
+@tool
+async def search_product_by_image(
+    config: RunnableConfig,
+    image_url: str,
+    # image_bytes: Optional[bytes] = None,
+    # product_name: Optional[str] = None,
+    # product_description: Optional[str] = None,
+) -> str:
+    """Search for products visually similar to an image the customer sent.
+    Use this when a customer sends a photo asking 'do you have this?',
+    'find this for me', 'is this available?', or similar."""
+
+    db = config["configurable"]["db"]
+    
+    # Generate embedding from customer's image (pure image, no text)
+    embedding = await generate_image_embedding_from_url(image_url)
+    
+    # Search pgvector for nearest matches
+    matches = await search_by_image(db, embedding, limit=5)
+    
+    if not matches:
+        return (
+            "No visually similar products found. This store does NOT sell this item at the moment.\n"
+            "call list_product_names to see all available products and show customer what IS available."
+        )
+        
+    product_ids = [str(m.product_id) for m in matches]
+    blocks = []
+    for product_id in product_ids:
+        product = await product_service.get_product_by_id(db, product_id)
+        if not product:
+            continue
+        line = f"*{product.name}*\nPrice: *NGN {product.price:,.2f}*"
+        if product.media:
+            media = next((item for item in product.media if item.type == "image"), None)
+            if not media:
+                media = next((item for item in product.media if item.type == "live_image"), None)
+            if not media:
+                media = next((item for item in product.media if item.type == "video"), None)
+            if media:
+                line += f"\n[PRODUCT_MEDIA]{media.url}[/PRODUCT_MEDIA]"
+        blocks.append(f"[PRODUCT_START]\n{line}\n[PRODUCT_END]")
+    
+    return (
+        "Here are the products that are visually similar to the image you sent:\n\n"
+        + "\n\n".join(blocks)
+        + "\n\nProducts sent. Stop calling tools and reply to the customer now."
+    )
+
+
+
 product_tools = [
     list_product_names,
     search_products,
@@ -298,4 +356,5 @@ product_tools = [
     get_product_media,
     get_product_images,
     get_product_videos,
+    search_product_by_image,
 ]

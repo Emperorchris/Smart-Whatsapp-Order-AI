@@ -64,6 +64,12 @@ async def process_customer_message(
         if result.audio_url:
             payload.media_urls = [result.audio_url]
 
+    # ── Image handling — pass image URL to AI for visual product search ──
+    if payload.message_type == "image" and payload.media_urls:
+        image_url = payload.media_urls[0]
+        payload.body = f'[Customer sent an image: {image_url}] {payload.body or ""}'.strip()
+        logger.info("process_message: image detected, url={}", image_url)
+
     # Handle interactive address selection from checkout flow
     if payload.interactive_id:
         if payload.interactive_id.startswith("addr_select_"):
