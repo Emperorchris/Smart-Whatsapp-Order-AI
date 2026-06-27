@@ -41,6 +41,7 @@ python-dateutil
 pytz
 loguru
 slowapi
-transformers 
-torch 
+transformers
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
 Pillow
