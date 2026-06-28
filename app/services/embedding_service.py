@@ -132,21 +132,24 @@ async def search_by_image(
     db: AsyncSession, image_embedding: list[float], limit: int = 5, threshold: float = 0.35
 ) -> list:
     """Find products with visually similar images using cosine distance."""
+    distance_col = product_embedding_model.ProductEmbedding.embedding.cosine_distance(image_embedding).label("distance")
+
     results = await db.execute(
-        select(product_embedding_model.ProductEmbedding)
-        .order_by(product_embedding_model.ProductEmbedding.embedding.cosine_distance(image_embedding))
+        select(product_embedding_model.ProductEmbedding, distance_col)
+        .order_by(distance_col)
         .limit(limit)
     )
-    matches = results.scalars().all()
+    rows = results.all()
 
-    # Filter by similarity threshold (lower distance = more similar)
-    # for match in matches:
-    #     distance = match.embedding.cosine_distance_value(image_embedding)
-    #     logger.info(f"Product ID: {match.product_id}, Cosine Distance: {distance}")
-    #     if distance < threshold:
-    #        return match
-    
-    return [m for m in matches if m.embedding.cosine_distance_value(image_embedding) < threshold]
+    # Filter by threshold — lower distance = more similar
+    filtered = []
+    for row in rows:
+        embedding_obj, distance = row
+        logger.info("Image search: product_id={}, distance={:.4f}", embedding_obj.product_id, distance)
+        if distance < threshold:
+            filtered.append(embedding_obj)
+
+    return filtered
 
 
 async def delete_product_embedding(db: AsyncSession, product_id: str):
