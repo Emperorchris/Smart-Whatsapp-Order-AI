@@ -39,8 +39,10 @@ async def generate_image_embedding_from_byte(
         inputs = _processor(images=image, return_tensors="pt")
 
         with torch.no_grad():
-            embedding = _model.get_image_features(**inputs)
+            output = _model.get_image_features(**inputs)
 
+        # Handle both raw tensor and BaseModelOutputWithPooling
+        embedding = output if isinstance(output, torch.Tensor) else output.image_embeds
         embedding = embedding / embedding.norm(dim=-1, keepdim=True)
         return embedding[0].tolist()
     except Exception as e:
