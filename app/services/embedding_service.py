@@ -21,8 +21,10 @@ async def generate_text_embedding(
         inputs = _processor(text=[text], return_tensors="pt", padding=True, truncation=True)
 
         with torch.no_grad():
-            embedding = _model.get_text_features(**inputs)
+            output = _model.get_text_features(**inputs)
 
+        # Handle both raw tensor and model output object
+        embedding = output if isinstance(output, torch.Tensor) else output.text_embeds
         embedding = embedding / embedding.norm(dim=-1, keepdim=True)
         return embedding[0].tolist()
     except Exception as e:
