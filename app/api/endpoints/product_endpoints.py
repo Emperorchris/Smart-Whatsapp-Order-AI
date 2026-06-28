@@ -3,10 +3,13 @@ from typing import Optional
 from decimal import Decimal
 from fastapi import APIRouter, Query, Form, UploadFile, File
 from pydantic import BaseModel
+from sqlalchemy import select
 from ...core.dependencies import DBSession
-from ...services import product_service
+from ...services import product_service, embedding_service
 from ...services.auth_service import CurrentStaff, AdminOnly
 from ...db.schemas import product_schema
+from ...db.model import product_model
+from ...db.model.product_embedding_model import ProductEmbedding
 
 product_router = APIRouter(prefix="/products", tags=["Products"])
 
@@ -130,3 +133,45 @@ async def delete_product_media(product_id: str, body: DeleteMediaBody, db: DBSes
 @product_router.delete("/{product_id}", status_code=204)
 async def delete_product(product_id: str, db: DBSession, _: AdminOnly):
     await product_service.delete_product(db, product_id, hard_delete=True)
+
+
+@product_router.get("/embeddings/backfill")
+async def backfill_embeddings(
+    db: DBSession,
+    # _: AdminOnly
+    ):
+    """Generate embeddings for all existing products that don't have one yet."""
+    products = (await db.execute(
+        select(product_model.Product).filter(product_model.Product.is_active.is_(True))
+    )).scalars().all()
+
+    existing = (await db.execute(select(ProductEmbedding.product_id))).scalars().all()
+    existing_ids = {str(pid) for pid in existing}
+
+    generated = 0
+    skipped = 0
+    failed = []
+
+    for p in products:
+        pid = str(p.id)
+        if pid in existing_ids or not p.media:
+            skipped += 1
+            continue
+
+        first_image = next((m for m in p.media if m["type"] in ("image", "live_image")), None)
+        if not first_image:
+            skipped += 1
+            continue
+
+        try:
+            emb = await embedding_service.generate_product_embedding(
+                image_url=first_image["url"],
+                product_name=p.name,
+                product_description=p.description or "",
+            )
+            await embedding_service.store_product_embedding(db, pid, emb)
+            generated += 1
+        except Exception as e:
+            failed.append({"product": p.name, "error": str(e)})
+
+    return {"generated": generated, "skipped": skipped, "failed": failed}
