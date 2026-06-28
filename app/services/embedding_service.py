@@ -24,7 +24,7 @@ async def generate_text_embedding(
             output = _model.get_text_features(**inputs)
 
         # Handle both raw tensor and model output object
-        embedding = output if isinstance(output, torch.Tensor) else output.text_embeds
+        embedding = output if isinstance(output, torch.Tensor) else output.pooler_output
         embedding = embedding / embedding.norm(dim=-1, keepdim=True)
         return embedding[0].tolist()
     except Exception as e:
@@ -44,7 +44,7 @@ async def generate_image_embedding_from_byte(
             output = _model.get_image_features(**inputs)
 
         # Handle both raw tensor and BaseModelOutputWithPooling
-        embedding = output if isinstance(output, torch.Tensor) else output.image_embeds
+        embedding = output if isinstance(output, torch.Tensor) else output.pooler_output
         embedding = embedding / embedding.norm(dim=-1, keepdim=True)
         return embedding[0].tolist()
     except Exception as e:
