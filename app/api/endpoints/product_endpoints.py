@@ -172,6 +172,7 @@ async def backfill_embeddings(
             await embedding_service.store_product_embedding(db, pid, emb)
             generated += 1
         except Exception as e:
+            await db.rollback()
             failed.append({"product": p.name, "error": str(e)})
 
     return {"generated": generated, "skipped": skipped, "failed": failed}

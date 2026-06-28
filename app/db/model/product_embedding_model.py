@@ -10,5 +10,5 @@ class ProductEmbedding(Base):
     id = Column(UUID, primary_key=True, default=uuid.uuid4, index=True, unique=True)
     product_id = Column(ForeignKey("products.id", ondelete="CASCADE"))
     embedding = Column(Vector(512), nullable=False)
-    created_at = Column(DateTime, nullable=False, default=datetime.now(tz=timezone.utc))
-    updated_at = Column(DateTime, nullable=False, default=datetime.now(tz=timezone.utc), onupdate=datetime.now(tz=timezone.utc))
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
