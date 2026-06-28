@@ -154,6 +154,8 @@ async def backfill_embeddings(
 
     for p in products:
         pid = str(p.id)
+        pname = p.name
+        pdesc = p.description or ""
         if pid in existing_ids or not p.media:
             skipped += 1
             continue
@@ -166,13 +168,13 @@ async def backfill_embeddings(
         try:
             emb = await embedding_service.generate_product_embedding(
                 image_url=first_image["url"],
-                product_name=p.name,
-                product_description=p.description or "",
+                product_name=pname,
+                product_description=pdesc,
             )
             await embedding_service.store_product_embedding(db, pid, emb)
             generated += 1
         except Exception as e:
             await db.rollback()
-            failed.append({"product": p.name, "error": str(e)})
+            failed.append({"product": pname, "error": str(e)})
 
     return {"generated": generated, "skipped": skipped, "failed": failed}
